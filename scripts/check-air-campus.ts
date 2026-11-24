@@ -18,6 +18,8 @@ import {
   airAssuranceUsd,
   clampMitigationLeverSpend,
   computeTotalBudget,
+  requiredFloorsUsd,
+  scenarioDiscretionaryPoolUsd,
   WASTE_SPEND_MAX_USD,
   MINE_SIZES,
   CAPACITIES,
@@ -802,12 +804,46 @@ const worked = votesOf({
 
 console.log('\n=== SLIDER GRANULARITY vs BUDGET TIER ===\n');
 
-// CLAIM A - anchors from the table captured before the constant was split.
-check('CLAIM A  budget at the smallest scenario is unchanged ($0.6M)',
-  computeTotalBudget(0, 0, 0) === 600_000, `$${computeTotalBudget(0, 0, 0).toLocaleString()}`);
-check('CLAIM A  budget at the largest scenario is unchanged ($34.6M)',
-  computeTotalBudget(4, 3, 6_000_000) === 34_600_000,
+// CLAIM A - RE-ANCHORED 24 November 2026. The old anchors asserted $0.6M at the
+// smallest scenario and $34.6M at the largest, under a header reading "the
+// budget model does not move". The budget model was deliberately moved: a pool
+// of zero at (0,0) left the smallest mine with no decision to make. These are
+// the new anchors, and they are literals so they do not inherit the change.
+check('CLAIM A  smallest scenario: $0.6M floors + $1.5M pool = $2.1M',
+  computeTotalBudget(0, 0, 0) === 2_100_000, `$${computeTotalBudget(0, 0, 0).toLocaleString()}`);
+check('CLAIM A  largest scenario with max air: $14.6M + $12M + $6M = $32.6M',
+  computeTotalBudget(4, 3, 6_000_000) === 32_600_000,
   `$${computeTotalBudget(4, 3, 6_000_000).toLocaleString()}`);
+
+// CLAIM P - the pool floor and the de-duplication, 24 November 2026.
+// Against P1: any pool that is not (mine + capacity + 1) x $1.5M.
+// Against P2: any pool the levers cannot absorb exactly.
+// Against P3: floors that stop equalling the two lever floors the lock sets.
+// Recomputed from literals on purpose - a check that calls the function it is
+// testing passes whatever that function returns.
+{
+  const ballots = MINE_SIZES.flatMap((_m, mi) => CAPACITIES.map((_c, ci) => ({ mi, ci })));
+  const poolWrong = ballots.filter(({ mi, ci }) =>
+    scenarioDiscretionaryPoolUsd(mi, ci) !== (mi + ci + 1) * 1_500_000);
+  check('CLAIM P1  every pool is 1-based scale x $1.5M, so no scenario has zero to allocate',
+    poolWrong.length === 0,
+    poolWrong.length ? poolWrong.map(b => `mine ${b.mi}/cap ${b.ci}`).join(', ')
+      : `all ${ballots.length} scenarios, smallest pool $${Math.min(...ballots.map(b => scenarioDiscretionaryPoolUsd(b.mi, b.ci))).toLocaleString()}`);
+
+  const stranded = ballots.filter(({ mi, ci }) =>
+    scenarioDiscretionaryPoolUsd(mi, ci) % 250_000 !== 0);
+  check('CLAIM P2  every pool divides by the $250k slider step, so none of it is stranded',
+    stranded.length === 0,
+    stranded.length ? stranded.map(b => `mine ${b.mi}/cap ${b.ci}`).join(', ')
+      : `all ${ballots.length} pools are whole multiples of $250k`);
+
+  const drift = ballots.filter(({ mi, ci }) =>
+    requiredFloorsUsd(mi, ci) !== 600_000 + (mi + ci) * 2_000_000);
+  check('CLAIM P3  required floors still equal the two lever floors the lock sets',
+    drift.length === 0,
+    drift.length ? drift.map(b => `mine ${b.mi}/cap ${b.ci}`).join(', ')
+      : `all ${ballots.length} scenarios agree`);
+}
 check('CLAIM A  and the water ceiling is still five tiers above the floor',
   WATER_SPEND_MAX_USD === MITIGATION_SPEND_MIN_USD + 5 * MITIGATION_STEP_USD);
 

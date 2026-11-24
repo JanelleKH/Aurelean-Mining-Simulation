@@ -27,9 +27,13 @@ export const MITIGATION_SPEND_MIN_USD = 300_000;
  * The TIER unit of the budget model — not the slider granularity.
  *
  * One tier is what each step up in mine size or production rate adds to the
- * budget, and the water and waste ceilings are five and six tiers above the
- * floor. Everything about how much money exists in the exercise is built on
- * this number, so it does not move.
+ * MANDATORY FLOORS, and the water and waste ceilings are five and six tiers
+ * above the floor.
+ *
+ * Since 24 November 2026 a step up also adds one SCENARIO_POOL_UNIT_USD to the
+ * discretionary pool, so a step is worth $2M of obligation plus $1.5M of
+ * discretion: $3.5M of budget in all. Two numbers now govern how much money
+ * exists in the exercise rather than one, and neither moves.
  *
  * It used to double as the slider's step, which is what beta testers hit: the
  * only water allocations reachable were $0.3M, $2.3M, $4.3M and so on, and a
@@ -193,9 +197,40 @@ export function wasteSpendForMineIndex(mineIdx: number) {
   return MITIGATION_SPEND_MIN_USD + mineIdx * MITIGATION_STEP_USD;
 }
 
-/** Required water+waste floors at lock, plus discretionary pool from mine/capacity steps. */
+/**
+ * One unit of discretionary scale. The smallest ballot counts as ONE unit, not
+ * none: index 0 is a 0.5 km2 mine moving 0.5 Mt/yr, which strips land and draws
+ * water, so the team must have something to decide with. A ballot position is
+ * an ordinal; it is not a quantity of money, and treating it as one left the
+ * smallest scenario with a pool of zero until 24 November 2026.
+ *
+ * $1.5M is a whole multiple of MITIGATION_SLIDER_STEP_USD, so a pool can be
+ * spent exactly. $1.4M would strand $150,000 that no lever could absorb.
+ */
+export const SCENARIO_POOL_UNIT_USD = 1_500_000;
+
+/**
+ * Discretionary scale in units, 1-based. This is the ONLY place a ballot
+ * position is converted into a count, so the conversion can be found and
+ * argued with.
+ */
+export function scenarioScaleUnits(mineIdx: number, capacityIdx: number) {
+  return mineIdx + capacityIdx + 1;
+}
+
+/** Discretionary pool: what the team may allocate above the mandatory floors. */
 export function scenarioDiscretionaryPoolUsd(mineIdx: number, capacityIdx: number) {
-  return (mineIdx + capacityIdx) * MITIGATION_STEP_USD;
+  return scenarioScaleUnits(mineIdx, capacityIdx) * SCENARIO_POOL_UNIT_USD;
+}
+
+/**
+ * Mandatory water+waste floors at lock. Defined AS the sum of the two lever
+ * floors rather than re-derived from the ballot steps, so the budget and the
+ * allocations the lock actually sets cannot drift apart. They were two
+ * expressions of one quantity, held equal by coincidence of source text.
+ */
+export function requiredFloorsUsd(mineIdx: number, capacityIdx: number) {
+  return waterSpendForCapacityIndex(capacityIdx) + wasteSpendForMineIndex(mineIdx);
 }
 
 export function computeTotalBudget(
@@ -203,9 +238,11 @@ export function computeTotalBudget(
   capacityIdx: number,
   airAllocUsd: number
 ) {
-  const scenarioStepsUsd = (mineIdx + capacityIdx) * MITIGATION_STEP_USD;
-  const requiredFloorsUsd = BASELINE_WATER_WASTE_MITIGATION_USD + scenarioStepsUsd;
-  return requiredFloorsUsd + scenarioDiscretionaryPoolUsd(mineIdx, capacityIdx) + airAllocUsd;
+  return (
+    requiredFloorsUsd(mineIdx, capacityIdx) +
+    scenarioDiscretionaryPoolUsd(mineIdx, capacityIdx) +
+    airAllocUsd
+  );
 }
 
 export function airTierForBudgetAdd(budgetAdd: number) {

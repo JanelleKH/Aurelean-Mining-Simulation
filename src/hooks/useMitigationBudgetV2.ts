@@ -32,6 +32,7 @@ import {
   waterSpendForCapacityIndex,
   wasteSpendForMineIndex,
   computeTotalBudget,
+  requiredFloorsUsd,
   scenarioDiscretionaryPoolUsd,
   type AirTierId,
   type MineSize,
@@ -118,7 +119,7 @@ export function useMitigationBudgetV2({
   const mineStepIndex = Math.max(0, MINE_SIZES.findIndex(s => s.value === selectedSize.value));
   const capacityStepIndex = Math.max(0, CAPACITIES.findIndex(c => c.value === selectedCapacity.value));
   const selectedFacility = airTierForBudgetAdd(allocAir);
-  const baseScenarioBudget = mineStepIndex * MITIGATION_STEP_USD + capacityStepIndex * MITIGATION_STEP_USD;
+  const requiredFloors = requiredFloorsUsd(mineStepIndex, capacityStepIndex);
   const discretionaryPoolUsd = scenarioDiscretionaryPoolUsd(mineStepIndex, capacityStepIndex);
 
   const liveTotalBudget = computeTotalBudget(mineStepIndex, capacityStepIndex, allocAir);
@@ -465,7 +466,7 @@ export function useMitigationBudgetV2({
     airClamped,
     mineStepIndex,
     capacityStepIndex,
-    baseScenarioBudget,
+    requiredFloors,
     discretionaryPoolUsd,
     totalBudget,
     communitySpend,

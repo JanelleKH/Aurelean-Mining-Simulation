@@ -207,8 +207,9 @@ export const ScenarioLockControls: React.FC<{ b: MitigationBudgetApi }> = ({ b }
   <>
     {b.phase === 'scenario' ? (
       <p className="text-[10px] text-gray-600 leading-snug">
-        Adjust mine (raises waste floor), capacity (raises water floor), and facility (adds budget). Lock
-        when ready to site facilities on the map.
+        Adjust mine (raises the waste floor), capacity (raises the water floor), and facility (adds
+        budget). A bigger mine or faster rate also raises the discretionary pool, so every scenario has
+        something to allocate. Lock when ready to site facilities on the map.
       </p>
     ) : b.phase === 'siting' ? (
       <p className="text-[10px] text-gray-600 leading-snug">
@@ -358,8 +359,8 @@ export const BudgetSummaryCard: React.FC<{ b: MitigationBudgetApi }> = ({ b }) =
       {formatNumber(b.totalBudget)}
     </div>
     <div className="text-[10px] text-blue-800/80 leading-relaxed">
-      Required floors (mine + capacity steps){' '}
-      {formatCurrency(b.baseScenarioBudget + b.BASELINE_WATER_WASTE_MITIGATION_USD)}
+      Required floors (waste tracks mine size, water tracks rate){' '}
+      {formatCurrency(b.requiredFloors)}
       {' · '}
       Discretionary pool {formatCurrency(b.discretionaryPoolUsd)}
       {b.allocAir > 0 && <span> · Air quality {formatCurrency(b.allocAir)}</span>}
