@@ -31,6 +31,8 @@ import {
   TAYLOR_COEFFICIENT,
   TAYLOR_EXPONENT,
   TAYLOR_PLAUSIBILITY_FACTOR,
+  MINE_PLAN_MIN_LIFE_YR,
+  MINE_PLAN_MAX_LIFE_YR,
   WATER_MITIGATION_MAX_EFFECTIVENESS,
   WATER_MITIGATION_SPEND_SCALE_USD,
   DEWATERING_ADVANCE_FRACTION,
@@ -286,6 +288,23 @@ export function isPlausibleMinePlan(reserveT: number, capacityTPerYr: number): b
   if (!(actual > 0) || !(expected > 0)) return false;
   const ratio = actual / expected;
   return ratio >= 1 / TAYLOR_PLAUSIBILITY_FACTOR && ratio <= TAYLOR_PLAUSIBILITY_FACTOR;
+}
+
+/**
+ * Whether a size-and-rate pair sits inside the planning horizon a scenario
+ * must satisfy to be locked. Distinct from isPlausibleMinePlan, which compares
+ * against Taylor's Rule and only warns.
+ */
+export function minePlanHorizon(reserveT: number, capacityTPerYr: number): {
+  lifeYr: number;
+  ok: boolean;
+  reason: 'ok' | 'too_short' | 'too_long';
+} {
+  const lifeYr = mineLifeYr(reserveT, capacityTPerYr);
+  if (!(lifeYr > 0)) return { lifeYr, ok: false, reason: 'too_short' };
+  if (lifeYr < MINE_PLAN_MIN_LIFE_YR) return { lifeYr, ok: false, reason: 'too_short' };
+  if (lifeYr > MINE_PLAN_MAX_LIFE_YR) return { lifeYr, ok: false, reason: 'too_long' };
+  return { lifeYr, ok: true, reason: 'ok' };
 }
 
 /* ------------------------------------------------------------------ *

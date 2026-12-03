@@ -213,6 +213,27 @@ export const TAYLOR_EXPONENT = 0.25;
 /** Tolerance on the Taylor check: a life this many times off is implausible. */
 export const TAYLOR_PLAUSIBILITY_FACTOR = 2.0;
 
+/**
+ * The planning horizon a scenario must fall inside before it can be locked.
+ *
+ * Added 3 December 2026. Taylor's Rule flags ten of the twenty ballots, but it
+ * is a soft warning and the room could lock anything - including 8 km2 at
+ * 0.5 Mt/yr, which implies a 240-year mine. Nobody files a 240-year plan.
+ *
+ * This is a PLANNING limit, not a claim about how long mines last. Operations
+ * do run past a century - Kiruna from 1898, Bingham Canyon from 1906,
+ * Chuquicamata from 1910 - but they get there through successive expansions
+ * and re-planning, not by being planned that way once. The on-screen message
+ * says so, because a mining audience will otherwise name one of those.
+ *
+ * The short end matters just as much: at 0.5 km2 and 5 Mt/yr the ore body is
+ * gone in eighteen months, which is not long enough to justify a plant.
+ *
+ * The band blocks five of the twenty ballots and leaves fifteen.
+ */
+export const MINE_PLAN_MIN_LIFE_YR = 5;
+export const MINE_PLAN_MAX_LIFE_YR = 100;
+
 /* ------------------------------------------------------------------ *
  * Waste and tailings
  * ------------------------------------------------------------------ */

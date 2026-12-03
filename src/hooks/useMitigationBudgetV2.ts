@@ -5,6 +5,8 @@ import {
   formatFacilityPlacementSummary,
   validateIndustrialPlacements,
 } from '../data/industrialPlacementRules';
+import { minePlanHorizon } from '../model/hydrology';
+ import { ORE_T_PER_KM2 } from '../model/params';
 import { computeFacilitySpreadPenalty } from '../data/facilitySpreadPenalty';
 import { escapeCsvField } from '../utils/csvParse';
 import type { PlacedIndustrialSymbol } from '../components/map/mapSymbols';
@@ -130,6 +132,12 @@ export function useMitigationBudgetV2({
   const discretionaryPoolUsd = scenarioDiscretionaryPoolUsd(mineStepIndex, capacityStepIndex);
 
   // The budget grant comes from the TIER, not from what is spent on air.
+  // Refuse to lock a pair that is not a mine plan. See MINE_PLAN_MIN/MAX_LIFE_YR.
+  const planHorizon = minePlanHorizon(
+    selectedSize.value * ORE_T_PER_KM2,
+    selectedCapacity.value
+  );
+
   const liveTotalBudget = computeTotalBudget(
     mineStepIndex,
     capacityStepIndex,
@@ -285,6 +293,7 @@ export function useMitigationBudgetV2({
   };
 
   const lockScenario = () => {
+    if (!planHorizon.ok) return;
     const frozenTotal = computeTotalBudget(
       mineStepIndex,
       capacityStepIndex,
@@ -483,6 +492,7 @@ export function useMitigationBudgetV2({
     lockedWaterFloor,
     lockedWasteFloor,
     lockedAirFloor,
+    planHorizon,
     airFloorUsd,
     airFloorAffordable: maxAirSpendAffordable >= airFloorUsd,
     targetWaterM3,

@@ -64,6 +64,7 @@ import {
 } from '../src/data/noBuildAreas.ts';
 import { NO_BUILD_ZONE_RECTS, isPointInNoBuildZone } from '../src/components/map/noBuildZones.ts';
 import { AIR_RECEPTORS } from '../src/model/params.ts';
+import { minePlanHorizon } from '../src/model/hydrology.ts';
 import { ORE_BODY_REGION } from '../src/components/map/noBuildZones.ts';
 import { getMaxNoBuildZonesForMineSizeKm2 } from '../src/data/noBuildAreas.ts';
 import { KM_TO_MAP_PCT, EXTRACTION_MAX_KM_FROM_ORE_BODY } from '../src/data/mapScale.ts';
@@ -824,6 +825,24 @@ check('CLAIM A  smallest scenario: $0.6M floors + $1.5M pool = $2.1M',
 check('CLAIM A  largest scenario with max air: $14.6M + $12M + $6M = $32.6M',
   computeTotalBudget(4, 3, 6_000_000) === 32_600_000,
   `$${computeTotalBudget(4, 3, 6_000_000).toLocaleString()}`);
+
+// CLAIM LOCK - a scenario outside the 5-100 year planning band cannot be
+// locked. Taylor's Rule only warned, so a room could lock 8 km2 at 0.5 Mt/yr
+// and run a 240-year mine.
+// Against: any ballot inside the band refused, or any outside it allowed.
+{
+  const expectBlocked = new Set(['0.5/3', '0.5/5', '1/5', '4/0.5', '8/0.5']);
+  const wrong: string[] = [];
+  for (const m of MINE_SIZES) for (const c of CAPACITIES) {
+    const key = `${m.value}/${c.value / 1e6}`;
+    const h = minePlanHorizon(m.value * 15_000_000, c.value);
+    const shouldBlock = expectBlocked.has(key);
+    if (h.ok === shouldBlock) wrong.push(`${key} (${h.lifeYr.toFixed(1)} yr, ok=${h.ok})`);
+  }
+  check('CLAIM LOCK  exactly the five ballots outside 5-100 years are refused at lock',
+    wrong.length === 0,
+    wrong.length ? wrong.join(', ') : '15 of 20 lockable; 1.5, 2.5, 3, 120 and 240 year plans refused');
+}
 
 // CLAIM SITE - a legal extraction placement must survive for EVERY mine size
 // against EVERY combination of no-go zones that size permits. If none does, the

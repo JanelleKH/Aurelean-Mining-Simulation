@@ -245,12 +245,33 @@ export const ScenarioLockControls: React.FC<{ b: MitigationBudgetApi }> = ({ b }
       catches the eye"): these are the controls that move a team through the
       exercise and they were the same weight as the help text above them.
     */}
+    {!b.scenarioLocked && !b.planHorizon.ok && (
+      <div className="text-[11px] text-red-700 bg-red-50 border border-red-200 rounded px-2 py-1.5 mb-2 leading-snug">
+        <span className="font-bold">Not a mine plan.</span> This size and rate imply a{' '}
+        <span className="font-bold">{b.planHorizon.lifeYr < 10 ? b.planHorizon.lifeYr.toFixed(1) : b.planHorizon.lifeYr.toFixed(0)}-year</span> mine.{' '}
+        {b.planHorizon.reason === 'too_long'
+          ? 'Operations can run past a century through repeated expansion, but nobody plans one: a reserve this large is mined faster, or a smaller licence is taken.'
+          : 'An ore body gone this quickly cannot justify building the plant to treat it: take a slower rate, or a larger licence.'}{' '}
+        One of the two votes has to move before this can be locked.
+      </div>
+    )}
     <div className="flex flex-wrap gap-2">
       {!b.scenarioLocked ? (
         <button
           type="button"
           onClick={b.lockScenario}
-          className="flex-1 flex items-center justify-center gap-2 py-3.5 rounded-lg bg-gray-900 text-white text-base font-bold shadow-md hover:bg-black focus:outline-none focus-visible:ring-4 focus-visible:ring-gray-400"
+          disabled={!b.planHorizon.ok}
+          title={
+            b.planHorizon.ok
+              ? undefined
+              : `This size and rate imply a ${b.planHorizon.lifeYr < 10 ? b.planHorizon.lifeYr.toFixed(1) : b.planHorizon.lifeYr.toFixed(0)}-year mine.`
+          }
+          className={clsx(
+            'flex-1 flex items-center justify-center gap-2 py-3.5 rounded-lg text-base font-bold shadow-md focus:outline-none focus-visible:ring-4 focus-visible:ring-gray-400',
+            b.planHorizon.ok
+              ? 'bg-gray-900 text-white hover:bg-black'
+              : 'bg-gray-300 text-gray-600 cursor-not-allowed'
+          )}
         >
           <Lock size={20} /> Lock scenario
         </button>
