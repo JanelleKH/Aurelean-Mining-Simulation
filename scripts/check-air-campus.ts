@@ -64,6 +64,9 @@ import {
 } from '../src/data/noBuildAreas.ts';
 import { NO_BUILD_ZONE_RECTS, isPointInNoBuildZone } from '../src/components/map/noBuildZones.ts';
 import { AIR_RECEPTORS } from '../src/model/params.ts';
+import { ORE_BODY_REGION } from '../src/components/map/noBuildZones.ts';
+import { getMaxNoBuildZonesForMineSizeKm2 } from '../src/data/noBuildAreas.ts';
+import { KM_TO_MAP_PCT, EXTRACTION_MAX_KM_FROM_ORE_BODY } from '../src/data/mapScale.ts';
 import {
   airFloorForTierIndex, airTierIndexById, clampAirCapitalUsd, AIR_TIERS, AIR_SPEND_MAX_USD,
 } from '../src/data/mitigationConstants.ts';
@@ -821,6 +824,47 @@ check('CLAIM A  smallest scenario: $0.6M floors + $1.5M pool = $2.1M',
 check('CLAIM A  largest scenario with max air: $14.6M + $12M + $6M = $32.6M',
   computeTotalBudget(4, 3, 6_000_000) === 32_600_000,
   `$${computeTotalBudget(4, 3, 6_000_000).toLocaleString()}`);
+
+// CLAIM SITE - a legal extraction placement must survive for EVERY mine size
+// against EVERY combination of no-go zones that size permits. If none does, the
+// siting gate can never be satisfied and the workflow deadlocks with no message
+// saying why - which a room experiences as the app being broken. Demanded by
+// the 4 November note before the geometry was allowed to move; the geometry
+// moved on 3 December, so this now runs for real.
+{
+  const ZONES = ['mountain', 'oldtown', 'aquifer', 'campus', 'agriculture'] as const;
+  const buffer = EXTRACTION_MAX_KM_FROM_ORE_BODY * KM_TO_MAP_PCT;
+  const nearOre = (x: number, y: number) => {
+    const cx = Math.max(ORE_BODY_REGION.left, Math.min(ORE_BODY_REGION.left + ORE_BODY_REGION.width, x));
+    const cy = Math.max(ORE_BODY_REGION.top, Math.min(ORE_BODY_REGION.top + ORE_BODY_REGION.height, y));
+    return Math.hypot(x - cx, y - cy) <= buffer;
+  };
+  const combos = (arr: readonly string[], k: number): string[][] =>
+    k === 0 ? [[]] : arr.flatMap((v, i) => combos(arr.slice(i + 1), k - 1).map(c => [v, ...c]));
+  const dead: string[] = [];
+  let worst = Infinity;
+  for (const size of MINE_SIZES.map(m => m.value)) {
+    const maxZones = getMaxNoBuildZonesForMineSizeKm2(size);
+    for (let k = 0; k <= maxZones; k++) {
+      for (const combo of combos(ZONES, k)) {
+        let legal = 0;
+        for (let x = 0; x <= 100; x += 0.5) {
+          for (let y = 0; y <= 100; y += 0.5) {
+            if (!nearOre(x, y)) continue;
+            if (isPointInNoBuildZone(x, y, combo as never)) continue;
+            legal++;
+          }
+        }
+        worst = Math.min(worst, legal);
+        if (legal === 0) dead.push(`${size} km2 + [${combo.join(', ') || 'none'}]`);
+      }
+    }
+  }
+  check('CLAIM SITE  a legal extraction site survives every size against every permitted no-go set',
+    dead.length === 0,
+    dead.length ? dead.slice(0, 4).join(' | ')
+      : `tightest case still leaves ${worst} legal points on a 0.5% grid`);
+}
 
 // CLAIM GEO - the Old Town and the Campus are each defined TWICE, in two files
 // with no link: NO_BUILD_ZONE_RECTS is what the map draws and what a no-go vote
