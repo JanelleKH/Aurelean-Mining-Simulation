@@ -234,6 +234,41 @@ export const TAYLOR_PLAUSIBILITY_FACTOR = 2.0;
 export const MINE_PLAN_MIN_LIFE_YR = 5;
 export const MINE_PLAN_MAX_LIFE_YR = 100;
 
+/**
+ * B2, the facility gate. Which tiers a given plan may build.
+ *
+ * The run-day complaint was that a tiny, short mine could buy a cell-assembly
+ * plant. An earlier proposal gated the tier on the capacity BALLOT POSITION
+ * (tierIdx <= capacityIdx). That is the same ordinal-as-cardinal error as A3 -
+ * a position in a list is not a quantity - and it was rejected for it. The
+ * gate is stated in physical quantities instead: a plant needs enough feed per
+ * year to run, and enough years to amortize.
+ *
+ * Extraction and beneficiation are ungated. Beneficiation is already required
+ * in every scenario, because the mine produces a concentrate and leaves
+ * tailings wherever the rest of the chain is built.
+ *
+ * THESE FOUR NUMBERS ARE CALIBRATIONS, NOT MEASUREMENTS, in the same sense as
+ * ORE_T_PER_KM2. No source was found that fixes a minimum viable feed rate for
+ * a cathode plant against a lithium mine of this size; the figures were chosen
+ * to sit on the ballot grid's own capacity steps (1.5 and 3.0 Mt/yr are both
+ * offered rates) so the gate reads in the room as a constraint rather than an
+ * arbitrary cutoff. Retune them here and nowhere else.
+ *
+ * At these values, of the fifteen ballots that survive the planning band:
+ * processing is available in nine, advanced manufacturing in three - all of
+ * the latter at 4 km2 and 8 km2.
+ */
+export const FACILITY_TIER_MINIMUMS: {
+  minFeedTPerYr: number;
+  minLifeYr: number;
+}[] = [
+  { minFeedTPerYr: 0, minLifeYr: 0 },           // Extraction
+  { minFeedTPerYr: 0, minLifeYr: 0 },           // Beneficiation
+  { minFeedTPerYr: 1_500_000, minLifeYr: 10 },  // Processing
+  { minFeedTPerYr: 3_000_000, minLifeYr: 15 },  // Advanced Manufacturing
+];
+
 /* ------------------------------------------------------------------ *
  * Waste and tailings
  * ------------------------------------------------------------------ */

@@ -192,11 +192,21 @@ export const ScenarioDropdowns: React.FC<{ b: MitigationBudgetApi }> = ({ b }) =
         onChange={e => b.handleFacilityChange(e.target.value as AirTierId)}
         className={dropdownClass(b.scenarioLocked)}
       >
-        {AIR_TIERS.map(t => (
-          <option key={t.id} value={t.id}>
-            {t.label} (+{Math.round(t.budgetAdd / 1_000_000)}M)
-          </option>
-        ))}
+        {AIR_TIERS.map((t, i) => {
+          // B2: the reason sits in the dropdown, so a team reads why a tier is
+          // closed at the moment they reach for it.
+          const av = b.facilityAvailability[i];
+          const why = av.ok
+            ? ''
+            : av.reason === 'feed'
+              ? ` \u2014 needs ${(av.needFeedTPerYr / 1_000_000).toFixed(1)} Mt/yr`
+              : ` \u2014 needs a ${av.needLifeYr}-year mine`;
+          return (
+            <option key={t.id} value={t.id} disabled={!av.ok}>
+              {t.label} (+{Math.round(t.budgetAdd / 1_000_000)}M){why}
+            </option>
+          );
+        })}
       </select>
     </div>
   </div>

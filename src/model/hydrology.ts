@@ -31,6 +31,7 @@ import {
   TAYLOR_COEFFICIENT,
   TAYLOR_EXPONENT,
   TAYLOR_PLAUSIBILITY_FACTOR,
+  FACILITY_TIER_MINIMUMS,
   MINE_PLAN_MIN_LIFE_YR,
   MINE_PLAN_MAX_LIFE_YR,
   WATER_MITIGATION_MAX_EFFECTIVENESS,
@@ -322,4 +323,43 @@ export function reboundYears(drawdownAtWorkingsM: number): number {
 function clamp01(x: number): number {
   if (!Number.isFinite(x)) return 0;
   return Math.max(0, Math.min(1, x));
+}
+
+/**
+ * B2 facility gate. Whether a plan may build the facility tier at `tierIdx`.
+ *
+ * Returns a reason CODE rather than a sentence, so the tier's label lives in
+ * exactly one place (AIR_TIERS) and the caller composes the message. The two
+ * Old Town rectangles are what duplication of that kind costs.
+ */
+export function facilityTierAvailability(
+  tierIdx: number,
+  reserveT: number,
+  capacityTPerYr: number
+): {
+  ok: boolean;
+  reason: 'ok' | 'feed' | 'life';
+  needFeedTPerYr: number;
+  needLifeYr: number;
+  lifeYr: number;
+} {
+  const i = Math.max(0, Math.min(tierIdx, FACILITY_TIER_MINIMUMS.length - 1));
+  const min = FACILITY_TIER_MINIMUMS[i];
+  const lifeYr = mineLifeYr(reserveT, capacityTPerYr);
+  const base = {
+    needFeedTPerYr: min.minFeedTPerYr,
+    needLifeYr: min.minLifeYr,
+    lifeYr,
+  };
+  if (capacityTPerYr < min.minFeedTPerYr) return { ok: false, reason: 'feed', ...base };
+  if (lifeYr < min.minLifeYr) return { ok: false, reason: 'life', ...base };
+  return { ok: true, reason: 'ok', ...base };
+}
+
+/** Highest tier index this plan may build. Always >= 0: extraction is ungated. */
+export function highestAvailableTierIndex(reserveT: number, capacityTPerYr: number): number {
+  for (let i = FACILITY_TIER_MINIMUMS.length - 1; i >= 0; i--) {
+    if (facilityTierAvailability(i, reserveT, capacityTPerYr).ok) return i;
+  }
+  return 0;
 }

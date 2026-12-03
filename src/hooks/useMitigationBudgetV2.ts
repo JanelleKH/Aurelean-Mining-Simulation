@@ -10,7 +10,11 @@ import {
   formatFacilityPlacementSummary,
   validateIndustrialPlacements,
 } from '../data/industrialPlacementRules';
-import { minePlanHorizon } from '../model/hydrology';
+import {
+  minePlanHorizon,
+  facilityTierAvailability,
+  highestAvailableTierIndex,
+} from '../model/hydrology';
  import { ORE_T_PER_KM2 } from '../model/params';
 import { computeFacilitySpreadPenalty } from '../data/facilitySpreadPenalty';
 import { escapeCsvField } from '../utils/csvParse';
@@ -143,6 +147,15 @@ export function useMitigationBudgetV2({
     selectedCapacity.value
   );
 
+  // B2 facility gate: which tiers this plan may build. Indexed to match AIR_TIERS.
+  const facilityAvailability = useMemo(
+    () =>
+      AIR_TIERS.map((_, i) =>
+        facilityTierAvailability(i, selectedSize.value * ORE_T_PER_KM2, selectedCapacity.value)
+      ),
+    [selectedSize, selectedCapacity]
+  );
+
   const liveTotalBudget = computeTotalBudget(
     mineStepIndex,
     capacityStepIndex,
@@ -268,6 +281,19 @@ export function useMitigationBudgetV2({
     setAllocAir(airFloorForTierIndex(idx));
   };
 
+  /**
+   * Drop the tier if the new size/rate no longer supports it. Without this a
+   * team picks advanced manufacturing at 8 km2 / 3 Mt, then votes the licence
+   * down to 1 km2, and keeps a plant the plan can no longer feed.
+   */
+  const demoteFacilityIfNeeded = (sizeValue: number, capacityValue: number) => {
+    const highest = highestAvailableTierIndex(sizeValue * ORE_T_PER_KM2, capacityValue);
+    if (airTierIndexById(selectedFacilityId) > highest) {
+      setSelectedFacilityId(AIR_TIERS[highest].id);
+      setAllocAir(airFloorForTierIndex(highest));
+    }
+  };
+
   const handleCapacityChange = (capacityValue: number) => {
     if (scenarioLocked) return;
     const cap = CAPACITIES.find(c => c.value === capacityValue);
@@ -278,6 +304,7 @@ export function useMitigationBudgetV2({
     setAllocWater(desiredWater);
     syncWaterOutcome(desiredWater, cap);
     setWaterClamped(false);
+    demoteFacilityIfNeeded(selectedSize.value, cap.value);
   };
 
   const handleSizeChange = (sizeValue: number) => {
@@ -290,6 +317,7 @@ export function useMitigationBudgetV2({
     setAllocWaste(desiredWaste);
     syncWasteOutcome(desiredWaste, size);
     setWasteClamped(false);
+    demoteFacilityIfNeeded(size.value, selectedCapacity.value);
   };
 
   const handleFacilityChange = (nextId: AirTierId) => {
@@ -299,6 +327,7 @@ export function useMitigationBudgetV2({
 
   const lockScenario = () => {
     if (!planHorizon.ok) return;
+    if (!facilityAvailability[facilityTierIndex].ok) return;
     const frozenTotal = computeTotalBudget(
       mineStepIndex,
       capacityStepIndex,
@@ -510,6 +539,7 @@ export function useMitigationBudgetV2({
     lockedWasteFloor,
     lockedAirFloor,
     planHorizon,
+    facilityAvailability,
     airFloorUsd,
     airFloorAffordable: maxAirSpendAffordable >= airFloorUsd,
     targetWaterM3,

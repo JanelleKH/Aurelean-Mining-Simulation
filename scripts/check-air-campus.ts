@@ -64,7 +64,11 @@ import {
 } from '../src/data/noBuildAreas.ts';
 import { NO_BUILD_ZONE_RECTS, isPointInNoBuildZone } from '../src/components/map/noBuildZones.ts';
 import { AIR_RECEPTORS } from '../src/model/params.ts';
-import { minePlanHorizon } from '../src/model/hydrology.ts';
+import {
+  minePlanHorizon,
+  facilityTierAvailability,
+  highestAvailableTierIndex,
+} from '../src/model/hydrology.ts';
 import { chainAvailability } from '../src/data/communityBenefits.ts';
 import { ORE_BODY_REGION } from '../src/components/map/noBuildZones.ts';
 import { getMaxNoBuildZonesForMineSizeKm2 } from '../src/data/noBuildAreas.ts';
@@ -1959,6 +1963,77 @@ console.log('\n=== PASTE BACKFILL REACHES THE EXPORT AND THE LEDGERS ===\n');
           ? 'panel defaults closed and the shut header names the choice'
           : 'panel defaults CLOSED and the shut header does not mention backfill - the control is unreachable without opening the figures')
       : 'panel no longer ships shut; re-read this check, it may no longer be needed');
+}
+
+
+// ---------------------------------------------------------------------------
+// B2, the facility gate. Added 3 December 2026.
+// ---------------------------------------------------------------------------
+
+// CLAIM FG1 - the gate reads PHYSICAL QUANTITIES, not ballot positions. The
+// rejected proposal was tierIdx <= capacityIdx, the same ordinal-as-cardinal
+// error as A3. Two plans with the same feed and the same life must get the
+// same answer whatever position their size sits at in MINE_SIZES.
+// Against: any pair matching on feed and life that disagrees on availability.
+{
+  const seen = new Map<string, boolean>();
+  const wrong: string[] = [];
+  for (const m of MINE_SIZES) for (const c of CAPACITIES) for (let t = 0; t < AIR_TIERS.length; t++) {
+    const a = facilityTierAvailability(t, m.value * 15_000_000, c.value);
+    const key = `${t}/${c.value}/${a.lifeYr.toFixed(4)}`;
+    if (seen.has(key) && seen.get(key) !== a.ok) wrong.push(key);
+    seen.set(key, a.ok);
+  }
+  check('CLAIM FG1   the facility gate answers to feed and life, never to a ballot position',
+    wrong.length === 0,
+    wrong.length ? wrong.join(', ') : 'same feed + same life always gives the same verdict');
+}
+
+// CLAIM FG2 - the two refusal reasons are distinguishable and correctly
+// assigned, because the dropdown shows the reason and a wrong one misleads.
+// Against: either case reporting 'ok', or reporting the other reason.
+{
+  const shortLife = facilityTierAvailability(3, 1 * 15_000_000, 3_000_000);   // 5 yr, feed ok
+  const thinFeed  = facilityTierAvailability(3, 8 * 15_000_000, 500_000);     // 240 yr, feed short
+  check('CLAIM FG2   advanced manufacturing is refused for the right reason in each direction',
+    shortLife.reason === 'life' && thinFeed.reason === 'feed',
+    `1 km2/3 Mt -> ${shortLife.reason} (${shortLife.lifeYr.toFixed(0)} yr), 8 km2/0.5 Mt -> ${thinFeed.reason}`);
+}
+
+// CLAIM FG3 - the counts. This is the check that breaks loudly if the four
+// constants in FACILITY_TIER_MINIMUMS are retuned, which is the point:
+// retuning should force a conscious re-read rather than sliding through.
+// Against: any count other than 9 and 3 across the band-surviving ballots.
+{
+  let processing = 0, advanced = 0, lockable = 0;
+  for (const m of MINE_SIZES) for (const c of CAPACITIES) {
+    const reserve = m.value * 15_000_000;
+    if (!minePlanHorizon(reserve, c.value).ok) continue;
+    lockable++;
+    if (facilityTierAvailability(2, reserve, c.value).ok) processing++;
+    if (facilityTierAvailability(3, reserve, c.value).ok) advanced++;
+  }
+  check('CLAIM FG3   of the 15 lockable ballots, 9 may build processing and 3 advanced manufacturing',
+    lockable === 15 && processing === 9 && advanced === 3,
+    `${lockable} lockable, processing in ${processing}, advanced manufacturing in ${advanced}`);
+}
+
+// CLAIM FG4 - the demotion floor. highestAvailableTierIndex is what stops a
+// tier surviving a vote that invalidates it, so it must never return a tier
+// the gate refuses, and never return below extraction.
+// Against: any ballot where it returns a refused tier or a negative index.
+{
+  const wrong: string[] = [];
+  for (const m of MINE_SIZES) for (const c of CAPACITIES) {
+    const reserve = m.value * 15_000_000;
+    const h = highestAvailableTierIndex(reserve, c.value);
+    if (h < 0 || h >= AIR_TIERS.length) wrong.push(`${m.value}/${c.value / 1e6}: index ${h}`);
+    else if (!facilityTierAvailability(h, reserve, c.value).ok)
+      wrong.push(`${m.value}/${c.value / 1e6}: returned refused tier ${AIR_TIERS[h].label}`);
+  }
+  check('CLAIM FG4   the demotion target is always a tier the plan may actually build',
+    wrong.length === 0,
+    wrong.length ? wrong.join(', ') : 'every ballot demotes to a permitted tier; extraction is the floor');
 }
 
 
