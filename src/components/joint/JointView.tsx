@@ -96,6 +96,7 @@ export const JointView: React.FC = () => {
       totalBudget: number;
       selectedBenefits: string[];
       unassignedBudget: number;
+      benefitBudgetUsd: number;
       allocWater: number;
       allocWaste: number;
       allocAir: number;
@@ -103,7 +104,7 @@ export const JointView: React.FC = () => {
       spreadPenaltyPct: number;
       sitingPenaltyUsd: number;
     }) => {
-      setChartBudget(m.totalBudget);
+      setChartBudget(m.benefitBudgetUsd);
       setChartBenefits(m.selectedBenefits);
       setUnassignedBudget(m.unassignedBudget);
       setAvgChainSpreadPct(m.avgChainSpreadPct);

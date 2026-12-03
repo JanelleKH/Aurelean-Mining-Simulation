@@ -141,6 +141,15 @@ export function LedgerPanel({
   // subsidence figure is read against. A level on its own ("25% of the largest
   // void the model can produce") does not tell a team what their own decision
   // bought; the pair does.
+  // The impoundment the same scenario would leave with nothing underground, so
+  // the slider can report what it does to the structure rather than only to an
+  // area. Approved 3 December 2026.
+  const unfilledImpoundmentHa = computeWasteLedger({
+    mineSizeKm2,
+    capacityTPerYr,
+    backfillFraction: 0,
+  }).footprint.tailingsImpoundmentHa;
+
   const unfilledSubsidenceIndex = computePostClosure({
     mineSizeKm2,
     capacityTPerYr,
@@ -400,7 +409,13 @@ export function LedgerPanel({
                   of the tailings that reach the surface, so the three figures below move with it —
                   less tailings stored, a smaller impoundment, less disturbed ground. Only about half
                   of the tailings will physically fit underground, so the impoundment shrinks but
-                  never to nothing.
+                  never to nothing. At this setting it stands at{' '}
+                  <span className="font-semibold">
+                    {fmt(waste.footprint.tailingsImpoundmentHa)} ha
+                  </span>{' '}
+                  against <span className="font-semibold">{fmt(unfilledImpoundmentHa)} ha</span>{' '}
+                  with nothing placed underground. This is the only control in the exercise that
+                  makes that structure smaller.
                 </p>
                 <p className="text-xs text-gray-600 mt-1 leading-relaxed">
                   <span className="font-semibold">What it protects:</span> the ground under the Old

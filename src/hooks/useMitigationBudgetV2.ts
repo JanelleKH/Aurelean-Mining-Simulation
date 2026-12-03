@@ -15,6 +15,7 @@ import {
   AIR_TIERS,
   AIR_BUDGET_MULTIPLIER,
   airAssuranceUsd,
+  benefitBudgetUsd,
   MITIGATION_SPEND_MIN_USD,
   MITIGATION_STEP_USD,
   WATER_SPEND_MAX_USD,
@@ -26,8 +27,9 @@ import {
   K_W,
   K_S,
   clampMitigationLeverSpend,
-  clampAirSpend,
-  airTierForBudgetAdd,
+  airFloorForTierIndex,
+  airTierIndexById,
+  clampAirCapitalUsd,
   finalForAlloc,
   waterSpendForCapacityIndex,
   wasteSpendForMineIndex,
@@ -92,7 +94,8 @@ export function useMitigationBudgetV2({
 
   const [allocWater, setAllocWater] = useState(MITIGATION_SPEND_MIN_USD);
   const [allocWaste, setAllocWaste] = useState(MITIGATION_SPEND_MIN_USD);
-  const [allocAir, setAllocAir] = useState(0);
+  // Starts at the Extraction floor, not at zero: air control is mandatory.
+  const [allocAir, setAllocAir] = useState(airFloorForTierIndex(0));
   const [lockedWaterFloor, setLockedWaterFloor] = useState(MITIGATION_SPEND_MIN_USD);
   const [lockedWasteFloor, setLockedWasteFloor] = useState(MITIGATION_SPEND_MIN_USD);
   const [lockedAirFloor, setLockedAirFloor] = useState(0);
@@ -118,11 +121,20 @@ export function useMitigationBudgetV2({
 
   const mineStepIndex = Math.max(0, MINE_SIZES.findIndex(s => s.value === selectedSize.value));
   const capacityStepIndex = Math.max(0, CAPACITIES.findIndex(c => c.value === selectedCapacity.value));
-  const selectedFacility = airTierForBudgetAdd(allocAir);
+  // The tier is its own state. It was derived from allocAir until 3 December
+  // 2026, which is what made moving the air slider change the facility.
+  const facilityTierIndex = airTierIndexById(selectedFacilityId);
+  const selectedFacility = AIR_TIERS[facilityTierIndex];
+  const airFloorUsd = airFloorForTierIndex(facilityTierIndex);
   const requiredFloors = requiredFloorsUsd(mineStepIndex, capacityStepIndex);
   const discretionaryPoolUsd = scenarioDiscretionaryPoolUsd(mineStepIndex, capacityStepIndex);
 
-  const liveTotalBudget = computeTotalBudget(mineStepIndex, capacityStepIndex, allocAir);
+  // The budget grant comes from the TIER, not from what is spent on air.
+  const liveTotalBudget = computeTotalBudget(
+    mineStepIndex,
+    capacityStepIndex,
+    selectedFacility.budgetAdd
+  );
   const totalBudget =
     scenarioLocked && lockedTotalBudget !== null ? lockedTotalBudget : liveTotalBudget;
 
@@ -179,6 +191,14 @@ export function useMitigationBudgetV2({
   );
 
   const unassignedBudget = grossUnassigned - sitingPenaltyUsd;
+  // What the benefit chart's line must be drawn at. See benefitBudgetUsd.
+  const benefitBudget = benefitBudgetUsd({
+    totalBudgetUsd: totalBudget,
+    allocWaterUsd: allocWater,
+    allocWasteUsd: allocWaste,
+    allocAirUsd: allocAir,
+    sitingPenaltyUsd,
+  });
   const budgetOverrun = grossUnassigned < sitingPenaltyUsd || totalAllocated > totalBudget;
 
   const W0 = selectedCapacity.water;
@@ -228,10 +248,11 @@ export function useMitigationBudgetV2({
     );
   }, []);
 
-  const setAirFromBudgetAdd = (budgetAdd: number) => {
-    const tier = airTierForBudgetAdd(budgetAdd);
-    setAllocAir(tier.budgetAdd);
-    setSelectedFacilityId(tier.id);
+  /** Choose a facility tier. Sets the tier and drops air spend to its floor. */
+  const setFacilityTier = (nextId: AirTierId) => {
+    const idx = airTierIndexById(nextId);
+    setSelectedFacilityId(AIR_TIERS[idx].id);
+    setAllocAir(airFloorForTierIndex(idx));
   };
 
   const handleCapacityChange = (capacityValue: number) => {
@@ -260,16 +281,19 @@ export function useMitigationBudgetV2({
 
   const handleFacilityChange = (nextId: AirTierId) => {
     if (scenarioLocked) return;
-    const tier = AIR_TIERS.find(t => t.id === nextId) ?? AIR_TIERS[0];
-    setAirFromBudgetAdd(tier.budgetAdd);
+    setFacilityTier(nextId);
   };
 
   const lockScenario = () => {
-    const frozenTotal = computeTotalBudget(mineStepIndex, capacityStepIndex, allocAir);
+    const frozenTotal = computeTotalBudget(
+      mineStepIndex,
+      capacityStepIndex,
+      selectedFacility.budgetAdd
+    );
     setLockedTotalBudget(frozenTotal);
     setLockedWaterFloor(allocWater);
     setLockedWasteFloor(allocWaste);
-    setLockedAirFloor(allocAir);
+    setLockedAirFloor(airFloorUsd);
     setScenarioLocked(true);
     setPhase('siting');
     setWaterClamped(false);
@@ -346,11 +370,11 @@ export function useMitigationBudgetV2({
     if (phase !== 'mitigation') return;
     const raw = Number.isFinite(desiredAllocUsd) ? desiredAllocUsd : lockedAirFloor;
     const raised = Math.max(raw, lockedAirFloor);
-    const finalAlloc = clampAirSpend(raised, maxAirSpendAffordable);
-    const tier = airTierForBudgetAdd(finalAlloc);
+    // Does not touch the facility tier any more. Moving this slider used to
+    // change which industry was on site, which is the defect being fixed.
+    const finalAlloc = clampAirCapitalUsd(raised, lockedAirFloor, maxAirSpendAffordable);
     setAllocAir(finalAlloc);
-    setSelectedFacilityId(tier.id);
-    setAirClamped(raised > maxAirSpendAffordable || finalAlloc < raised);
+    setAirClamped(finalAlloc < raised);
   };
 
   const handleToggleBenefit = (id: string) => {
@@ -407,7 +431,7 @@ export function useMitigationBudgetV2({
     const benefitIdsStr = selectedBenefits.join('|');
     const tier = selectedFacility;
     const industrialStr = escapeCsvField(serializeIndustrialPlacements(placedIndustrial));
-    const baseRow = `${selectedSize.value},${selectedCapacity.value},${totalBudget},${allocWater},${allocWaste},${allocAir},${communitySpend},${W_final.toFixed(0)},${S_final.toFixed(0)},${benefitIdsStr},${industrialStr},1,${tier.id},${allocAir},,${allocAir},${scenarioLocked ? 1 : 0},${avgChainSpreadPct.toFixed(2)},${spreadPenaltyPct.toFixed(2)},${Math.round(sitingPenaltyUsd)},${backfillPct}`;
+    const baseRow = `${selectedSize.value},${selectedCapacity.value},${totalBudget},${allocWater},${allocWaste},${allocAir},${communitySpend},${W_final.toFixed(0)},${S_final.toFixed(0)},${benefitIdsStr},${industrialStr},1,${tier.id},${tier.aqiWorst},${tier.rangeLabel},${tier.budgetAdd},${scenarioLocked ? 1 : 0},${avgChainSpreadPct.toFixed(2)},${spreadPenaltyPct.toFixed(2)},${Math.round(sitingPenaltyUsd)},${backfillPct}`;
     const baseHeader =
       'size_km2,capacity_mton,total_budget,water_alloc,waste_alloc,air_alloc,community_alloc,final_water_m3,final_waste_ton,selected_benefits,industrial_placements,air_quality_enabled,air_process,air_quality_aqi,air_aqi_range,air_budget_add,scenario_locked,facility_spread_pct,siting_penalty_pct,siting_penalty_usd,backfill_pct';
     let csvContent: string;
@@ -459,6 +483,8 @@ export function useMitigationBudgetV2({
     lockedWaterFloor,
     lockedWasteFloor,
     lockedAirFloor,
+    airFloorUsd,
+    airFloorAffordable: maxAirSpendAffordable >= airFloorUsd,
     targetWaterM3,
     targetWasteTon,
     waterClamped,
@@ -472,6 +498,7 @@ export function useMitigationBudgetV2({
     communitySpend,
     airAssurance,
     unassignedBudget,
+    benefitBudget,
     budgetOverrun,
     avgChainSpreadPct,
     spreadPenaltyPct,

@@ -13,6 +13,7 @@ export interface JointDeveloperPanelProps {
     totalBudget: number;
     selectedBenefits: string[];
     unassignedBudget: number;
+    benefitBudgetUsd: number;
     allocWater: number;
     allocWaste: number;
     allocAir: number;

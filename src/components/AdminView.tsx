@@ -31,6 +31,7 @@ import {
   type IndustrialPlacementRecord,
 } from '../data/mapOverlap';
 import { getIndustrialSymbolDef, type IndustrialSymbolType } from './map/mapSymbols';
+import { benefitBudgetUsd } from '../data/mitigationConstants';
 import { getCsvField, parseCsvLine } from '../utils/csvParse';
 import { checkCsvForSlot } from '../utils/csvSchema';
 
@@ -49,7 +50,10 @@ interface DeveloperResult {
   total_budget: number;
   final_water: number;
   water_alloc: number;
+  waste_alloc: number;
   air_alloc: number;
+  community_alloc: number;
+  siting_penalty_usd: number;
   final_waste: number;
   selectedBenefitIds: string[];
   industrialPlacements: IndustrialPlacementRecord[];
@@ -147,6 +151,11 @@ const parseCSV = (text: string, type: 'community' | 'developer'): CommunityResul
     final_water: Number(waterRaw || values[6]),
     water_alloc: Number(getCsvField(header, values, 'water_alloc') || 0),
     air_alloc: Number(getCsvField(header, values, 'air_alloc') || 0),
+    // Read by name and defaulted, so beta files without these columns load at
+    // zero rather than reading whatever sits in that position.
+    waste_alloc: Number(getCsvField(header, values, 'waste_alloc') || 0),
+    community_alloc: Number(getCsvField(header, values, 'community_alloc') || 0),
+    siting_penalty_usd: Number(getCsvField(header, values, 'siting_penalty_usd') || 0),
     final_waste: Number(wasteRaw || values[7]),
     selectedBenefitIds: benefitIds,
     industrialPlacements: parseIndustrialPlacements(industrialRaw),
@@ -640,8 +649,16 @@ function buildFeasibilityAnalysis(
       (sum, id) => sum + benefitCostUsd(id, scenario),
       0
     );
-    const unassigned = developerData.total_budget - developerData.water_alloc -
-      developerData.air_alloc;
+    // A1 again, and worse here because it drives advice: this omitted waste,
+    // community spend, air assurance and the siting penalty, so the facilitator
+    // was told a benefit was affordable out of money already committed.
+    const unassigned = benefitBudgetUsd({
+      totalBudgetUsd: developerData.total_budget,
+      allocWaterUsd: developerData.water_alloc,
+      allocWasteUsd: developerData.waste_alloc,
+      allocAirUsd: developerData.air_alloc,
+      sitingPenaltyUsd: developerData.siting_penalty_usd,
+    }) - developerData.community_alloc;
     envDetails.push(
       `Benefits funding: Developer did not fund ${unfundedBenefits.length} item(s): ${names}. Together they cost ${usdM(unfundedTotal)} of a ${usdM(developerData.total_budget)} budget.`
     );
@@ -885,7 +902,17 @@ export const AdminView: React.FC = () => {
     return buildFeasibilityAnalysis(communityData, developerData, sitingConflicts);
   }, [communityData, developerData, sitingConflicts]);
 
-  const devBudget = developerData ? developerData.total_budget : null;
+  // A1: this was developerData.total_budget, which is the whole budget rather
+  // than the part still available for benefits.
+  const devBudget = developerData
+    ? benefitBudgetUsd({
+        totalBudgetUsd: developerData.total_budget,
+        allocWaterUsd: developerData.water_alloc,
+        allocWasteUsd: developerData.waste_alloc,
+        allocAirUsd: developerData.air_alloc,
+        sitingPenaltyUsd: developerData.siting_penalty_usd,
+      })
+    : null;
   const highlightBenefitIds = communityData?.selectedBenefitIds ?? [];
 
   return (

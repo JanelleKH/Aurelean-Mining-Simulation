@@ -28,7 +28,6 @@ import {
   CAPACITIES,
   AIR_TIERS,
   MITIGATION_SLIDER_STEP_USD,
-  MITIGATION_STEP_USD,
   formatNumber,
   formatCurrency,
   type AirTierId,
@@ -213,7 +212,10 @@ export const ScenarioLockControls: React.FC<{ b: MitigationBudgetApi }> = ({ b }
       </p>
     ) : b.phase === 'siting' ? (
       <p className="text-[10px] text-gray-600 leading-snug">
-        Place all required industrial facilities on the map, then continue to mitigation.
+        Place all required industrial facilities on the map, then continue to mitigation. The
+        mine&apos;s own chain is required whatever tier you invested in: ore has to be beneficiated
+        somewhere before it leaves the site, so a beneficiation plant must be sited even under
+        Extraction.
         {b.sitingSummary ? (
           <>
             {' '}
@@ -395,7 +397,9 @@ export const BudgetSummaryCard: React.FC<{ b: MitigationBudgetApi }> = ({ b }) =
       Unassigned money is not spent, and nothing in the model rewards leaving it. It is yours to
       argue for as retained shareholder value — but the feasibility read-out names every benefit
       the community asked for that this budget could have covered, so the choice not to spend is on
-      the record rather than hidden in a total.
+      the record rather than hidden in a total. A pot this size also presupposes an operation
+      profitable enough to fund it; the model does not compute that profitability, so there is no
+      separate profit figure here to argue against.
     </p>
     {b.scenarioLocked && b.sitingPenaltyUsd > 0 && (
       <>
@@ -729,9 +733,9 @@ export const MitigationSlidersSection: React.FC<{ b: MitigationBudgetApi }> = ({
         </div>
         <input
           type="range"
-          min={0}
+          min={b.airFloorUsd}
           max={b.AIR_SPEND_MAX_USD}
-          step={MITIGATION_STEP_USD}
+          step={MITIGATION_SLIDER_STEP_USD}
           value={b.allocAir}
           disabled={!active}
           onChange={e => b.applyAirTarget(Number(e.target.value))}
@@ -767,9 +771,10 @@ export const MitigationSlidersSection: React.FC<{ b: MitigationBudgetApi }> = ({
           </span>
         </div>
         <div className="text-[10px] text-gray-500 leading-snug">
-          This slider moves in $2M steps while water and waste move in $250k steps, because control
-          equipment is bought as packages rather than by the dollar — a baghouse and a scrubber
-          train are each a yes or a no.
+          This slider moves in $250k steps, between a floor set by the facility tier and the $6M
+          ceiling. The floor is mandatory and is never zero: an operation with no processing plant
+          still raises dust from haul roads and exposed ground, and that is the configuration where
+          every dollar of air money goes to dust suppression rather than to stacks.
         </div>
         {b.airAssurance > 0 && (
           <div className="text-[10px] text-amber-800 bg-amber-50 border border-amber-200 rounded px-1.5 py-1 mt-1 leading-snug">
@@ -780,7 +785,14 @@ export const MitigationSlidersSection: React.FC<{ b: MitigationBudgetApi }> = ({
             assurance is the part that comes out of community benefits.
           </div>
         )}
-        {b.airClamped && (
+        {!b.airFloorAffordable && (
+          <div className="text-[10px] font-bold text-red-600">
+            This budget cannot meet the mandatory air-control floor for{' '}
+            {b.selectedFacility.label} ({formatCurrency(b.airFloorUsd)} plus assurance). Choose a
+            smaller facility tier or free budget elsewhere.
+          </div>
+        )}
+        {b.airClamped && b.airFloorAffordable && (
           <div className="text-[10px] font-bold text-red-600">
             Not enough unassigned budget for that level.
           </div>

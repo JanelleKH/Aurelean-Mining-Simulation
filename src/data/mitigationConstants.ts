@@ -49,10 +49,10 @@ export const MITIGATION_STEP_USD = 2_000_000;
  * floors, the ceilings — is still reachable precisely, and the figures in
  * between are now reachable too.
  *
- * The air slider deliberately does NOT use this. Control equipment comes in
- * discrete packages rather than by the dollar: you buy a baghouse or you do
- * not, and clampAirSpend snaps to those tiers whatever the slider offers. A
- * finer air slider would only let a team drag to $1M and watch it jump to zero.
+ * Until 3 December 2026 the air slider deliberately did NOT use this: it moved
+ * in $2M tier steps, because air spend and the facility tier were the same
+ * number. Splitting them removed the reason, so air now moves on this grid too,
+ * between its tier floor and the $6M ceiling. See AIR_FLOOR_UNIT_USD.
  */
 export const MITIGATION_SLIDER_STEP_USD = 250_000;
 export const WATER_SPEND_MAX_USD = MITIGATION_SPEND_MIN_USD + 5 * MITIGATION_STEP_USD;
@@ -91,6 +91,36 @@ export const AIR_OM_FRACTION_OF_CAPITAL = 0.15;
 /** Each dollar of air capital costs this much budget, equipment plus assurance. */
 export const AIR_BUDGET_MULTIPLIER = 1 + AIR_OM_FRACTION_OF_CAPITAL * AIR_ASSURANCE_YEARS;
 
+/**
+ * What a team can still spend on COMMUNITY BENEFITS: the budget less every
+ * mitigation commitment, the assurance air control carries, and the siting
+ * penalty.
+ *
+ * Deliberately independent of which benefits are currently selected, so the
+ * benefit chart's budget line does not move as a team toggles them.
+ *
+ * Added 3 December 2026 for defect A1 from the 4 November run, reported as
+ * "developer's budget should actually be UNASSIGNED budget ... available after
+ * the lock". The chart drew its line at the WHOLE budget: at 4 km2 and 3 Mt/yr
+ * the mandatory floors take $10.6M of $20.6M, so the line sat at roughly twice
+ * the truth, and every benefit looked affordable when half the money was
+ * already committed.
+ */
+export function benefitBudgetUsd(args: {
+  totalBudgetUsd: number;
+  allocWaterUsd: number;
+  allocWasteUsd: number;
+  allocAirUsd: number;
+  sitingPenaltyUsd: number;
+}): number {
+  const { totalBudgetUsd, allocWaterUsd, allocWasteUsd, allocAirUsd, sitingPenaltyUsd } = args;
+  return Math.max(
+    0,
+    totalBudgetUsd - allocWaterUsd - allocWasteUsd - allocAirUsd -
+      airAssuranceUsd(allocAirUsd) - sitingPenaltyUsd
+  );
+}
+
 /** Assurance that must be posted for a given air-control capital spend. */
 export function airAssuranceUsd(airAllocUsd: number): number {
   return Math.max(0, airAllocUsd) * AIR_OM_FRACTION_OF_CAPITAL * AIR_ASSURANCE_YEARS;
@@ -121,7 +151,11 @@ export const AIR_TIERS: {
   },
   {
     id: 'refining',
-    label: 'Refining',
+    // Display label only. The id stays 'refining' so CSVs exported before
+    // 3 December 2026 still parse. Renamed because "site a refinery even
+    // though you are not refining" is a contradiction in the label, which is
+    // most of why the 4 November room found the requirement surprising (F4).
+    label: 'Beneficiation',
     rangeLabel: '51–100',
     aqiWorst: 100,
     statusLabel: 'Moderate',
@@ -245,22 +279,64 @@ export function computeTotalBudget(
   );
 }
 
+/**
+ * One step of the mandatory air-control FLOOR, by facility tier.
+ *
+ * Added 3 December 2026. Until today `allocAir` did two unrelated jobs: it was
+ * the facility tier's identity AND the air-control capital. The consequence:
+ * Extraction carries budgetAdd 0, so choosing it set air spend to zero - at the
+ * one configuration where every source is kind 'extraction', shareToDust
+ * computes to 1, and the model is set to route the whole air budget to dust.
+ * An open-pit mine with no processing plant was the dustiest thing in the model
+ * and the only configuration that could not buy a water truck.
+ *
+ * $1.5M matches SCENARIO_POOL_UNIT_USD and divides by the $250k lever step, so
+ * the floors land at $300k / $1.8M / $3.3M / $4.8M: all on the grid, all under
+ * AIR_SPEND_MAX_USD, and all affordable at every one of the twenty ballots even
+ * at 1.45x for assurance. The obvious $2M step is NOT used - it puts the top
+ * tier's floor at $6.3M, above the $6M ceiling.
+ */
+export const AIR_FLOOR_UNIT_USD = 1_500_000;
+
+export function airTierIndexById(id: AirTierId): number {
+  const i = AIR_TIERS.findIndex(t => t.id === id);
+  return i < 0 ? 0 : i;
+}
+
+/** Mandatory air-control capital for a facility tier, USD. Never zero. */
+export function airFloorForTierIndex(tierIdx: number): number {
+  return MITIGATION_SPEND_MIN_USD + Math.max(0, tierIdx) * AIR_FLOOR_UNIT_USD;
+}
+
+/**
+ * Clamp air-control capital to the lever grid, between its tier floor and what
+ * the budget can afford. Mirrors clampMitigationLeverSpend; the minimum is the
+ * tier's floor rather than one constant.
+ *
+ * Returns the floor when the budget cannot reach it. That is a refusal the
+ * interface has to SAY, not a slider that silently sits still - which is how
+ * the dead sliders read to a room on 4 November.
+ */
+export function clampAirCapitalUsd(
+  raw: number,
+  floorUsd: number,
+  maxAffordableUsd: number
+): number {
+  const step = MITIGATION_SLIDER_STEP_USD;
+  const cap = Math.min(Math.max(0, maxAffordableUsd), AIR_SPEND_MAX_USD);
+  if (cap < floorUsd) return floorUsd;
+  const t = Math.max(floorUsd, Math.min(Number.isFinite(raw) ? raw : floorUsd, cap));
+  const k = Math.round((t - floorUsd) / step);
+  const out = floorUsd + k * step;
+  if (out > cap) return floorUsd + Math.max(0, Math.floor((cap - floorUsd) / step)) * step;
+  return out;
+}
+
 export function airTierForBudgetAdd(budgetAdd: number) {
   return AIR_TIERS.find(t => t.budgetAdd === budgetAdd) ?? AIR_TIERS[0];
 }
 
 /** Snap to tier steps (0 / 2M / 4M / 6M) and cap by affordable spend. */
-export function clampAirSpend(raw: number, maxAffordableUsd: number) {
-  const stepped = Math.max(
-    0,
-    Math.min(AIR_SPEND_MAX_USD, Math.round(raw / MITIGATION_STEP_USD) * MITIGATION_STEP_USD)
-  );
-  const cap = Math.max(0, Math.min(AIR_SPEND_MAX_USD, maxAffordableUsd));
-  let best = 0;
-  for (const tier of AIR_TIERS) {
-    if (tier.budgetAdd <= stepped && tier.budgetAdd <= cap) {
-      best = Math.max(best, tier.budgetAdd);
-    }
-  }
-  return best;
-}
+/* clampAirSpend was deleted on 3 December 2026. It snapped air spend to the
+   tier ladder, which only made sense while air spend WAS the tier. See
+   clampAirCapitalUsd. */

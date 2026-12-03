@@ -95,7 +95,7 @@ export function mapDistancePct(a: PlacedIndustrialSymbol, b: PlacedIndustrialSym
 
 const FACILITY_LABEL: Record<IndustrialSymbolType, string> = {
   extraction: 'Extraction',
-  refining: 'Refining',
+  refining: 'Beneficiation',
   processing: 'Processing',
   advanced_manufacturing: 'Advanced manufacturing',
 };

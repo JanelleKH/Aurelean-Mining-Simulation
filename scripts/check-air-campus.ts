@@ -18,6 +18,8 @@ import {
   airAssuranceUsd,
   clampMitigationLeverSpend,
   computeTotalBudget,
+  benefitBudgetUsd,
+  airAssuranceUsd as _airAssurance,
   requiredFloorsUsd,
   scenarioDiscretionaryPoolUsd,
   WASTE_SPEND_MAX_USD,
@@ -38,6 +40,7 @@ import { ELECTRIFICATION_REQUIRES } from '../src/model/params.ts';
 import { NOMINAL_THROUGHPUT_T_PER_YR } from '../src/model/params.ts';
 import { readFileSync } from 'node:fs';
 import { getCsvField } from '../src/utils/csvParse.ts';
+ import { computeFacilitySpreadPenalty } from '../src/data/facilitySpreadPenalty.ts';
 import { BACKFILL_TAILINGS_UPTAKE } from '../src/model/params.ts';
 import { CANOE_MIN_NAVIGABLE_LENGTH_M } from '../src/model/params.ts';
 import { advanceIntensityFactor } from '../src/model/hydrology.ts';
@@ -60,6 +63,10 @@ import {
   getNoBuildAreaLabel,
 } from '../src/data/noBuildAreas.ts';
 import { NO_BUILD_ZONE_RECTS, isPointInNoBuildZone } from '../src/components/map/noBuildZones.ts';
+import { AIR_RECEPTORS } from '../src/model/params.ts';
+import {
+  airFloorForTierIndex, airTierIndexById, clampAirCapitalUsd, AIR_TIERS, AIR_SPEND_MAX_USD,
+} from '../src/data/mitigationConstants.ts';
 import {
   canPlaceIndustrialType,
   getFacilityLimits,
@@ -814,6 +821,129 @@ check('CLAIM A  smallest scenario: $0.6M floors + $1.5M pool = $2.1M',
 check('CLAIM A  largest scenario with max air: $14.6M + $12M + $6M = $32.6M',
   computeTotalBudget(4, 3, 6_000_000) === 32_600_000,
   `$${computeTotalBudget(4, 3, 6_000_000).toLocaleString()}`);
+
+// CLAIM GEO - the Old Town and the Campus are each defined TWICE, in two files
+// with no link: NO_BUILD_ZONE_RECTS is what the map draws and what a no-go vote
+// protects; AIR_RECEPTORS is where exposure is assessed. Move one and not the
+// other and the map shows the town in one place while the dust is computed in
+// another. Nothing fails, nothing warns, and participants believe the picture.
+// Against: any receptor whose rectangle differs from its no-build zone.
+{
+  const PAIRS: [string, string][] = [['old_town', 'oldtown'], ['campus', 'campus']];
+  const mismatched = PAIRS.filter(([receptorId, zoneId]) => {
+    const r = AIR_RECEPTORS.find(x => x.id === receptorId);
+    const z = NO_BUILD_ZONE_RECTS.find(x => x.id === zoneId);
+    if (!r || !z) return true;
+    return r.top !== z.top || r.left !== z.left || r.width !== z.width || r.height !== z.height;
+  });
+  check('CLAIM GEO  every air receptor sits exactly where its no-build zone is drawn',
+    mismatched.length === 0,
+    mismatched.length ? mismatched.map(([a, b]) => `${a} != ${b}`).join(', ')
+      : PAIRS.map(([a]) => a).join(' and ') + ' agree across both files');
+}
+
+// CLAIM AS - the air split, 3 December 2026. allocAir used to be the facility
+// tier's identity AND the dust-control capital, so Extraction spent nothing on
+// dust at the one configuration where all of it would go to dust.
+// Against AS1: any tier whose floor is zero, off the $250k grid, or above the cap.
+// Against AS2: a clamp that lets spend fall below its tier floor.
+// Against AS3: a floor no scenario can afford once assurance is charged.
+{
+  const floors = AIR_TIERS.map((_t, i) => airFloorForTierIndex(i));
+  check('CLAIM AS1  every facility tier carries a non-zero air floor, on grid and under the cap',
+    floors.every(f => f > 0 && (f - 300_000) % 250_000 === 0 && f <= AIR_SPEND_MAX_USD),
+    floors.map(f => `$${(f / 1e6).toFixed(2)}M`).join(' / '));
+
+  const sank = AIR_TIERS.some((_t, i) => {
+    const floor = airFloorForTierIndex(i);
+    return clampAirCapitalUsd(0, floor, 6_000_000) < floor
+        || clampAirCapitalUsd(-1e9, floor, 6_000_000) < floor;
+  });
+  check('CLAIM AS2  air spend cannot be dragged below its tier floor',
+    !sank, 'a drag to zero returns the floor at every tier');
+
+  const unaffordable: string[] = [];
+  for (let mi = 0; mi < MINE_SIZES.length; mi++) {
+    for (let ci = 0; ci < CAPACITIES.length; ci++) {
+      AIR_TIERS.forEach((t, ti) => {
+        const budget = computeTotalBudget(mi, ci, t.budgetAdd);
+        const floors2 = (300_000 + ci * 2_000_000) + (300_000 + mi * 2_000_000);
+        const left = budget - floors2 - airFloorForTierIndex(ti) * 1.45;
+        if (left < 0) unaffordable.push(`${mi}/${ci}/${t.id}`);
+      });
+    }
+  }
+  check('CLAIM AS3  every ballot can afford its facility tier air floor, assurance included',
+    unaffordable.length === 0,
+    unaffordable.length ? unaffordable.slice(0, 6).join(', ')
+      : `all ${MINE_SIZES.length * CAPACITIES.length * AIR_TIERS.length} ballot/tier pairs`);
+
+  check('CLAIM AS4  the tier index is read from the id, not recovered from a dollar amount',
+    AIR_TIERS.every((t, i) => airTierIndexById(t.id) === i),
+    AIR_TIERS.map(t => t.id).join(', '));
+}
+
+// CLAIM RL - the benefit chart's budget line, 3 December 2026. Defect A1 from
+// the 4 November run: the line was drawn at the WHOLE budget rather than what
+// remains after mitigation.
+// Against RL1: a benefit budget that is not exactly the discretionary pool when
+//   only the mandatory floors are allocated and nothing is sited.
+// Against RL2: a benefit budget above the total budget, or below zero.
+// Against RL3: air failing to cost 1.45x what is allocated to it.
+// Recomputed from literals, not from the function under test.
+{
+  const ballots = MINE_SIZES.flatMap((_m, mi) => CAPACITIES.map((_c, ci) => ({ mi, ci })));
+  const wrong = ballots.filter(({ mi, ci }) => {
+    const waterFloor = 300_000 + ci * 2_000_000;
+    const wasteFloor = 300_000 + mi * 2_000_000;
+    const got = benefitBudgetUsd({
+      totalBudgetUsd: computeTotalBudget(mi, ci, 0),
+      allocWaterUsd: waterFloor, allocWasteUsd: wasteFloor,
+      allocAirUsd: 0, sitingPenaltyUsd: 0,
+    });
+    return got !== (mi + ci + 1) * 1_500_000;
+  });
+  check('CLAIM RL1  with only the floors allocated, the benefit budget IS the discretionary pool',
+    wrong.length === 0,
+    wrong.length ? wrong.map(b => `mine ${b.mi}/cap ${b.ci}`).join(', ')
+      : `all ${ballots.length} scenarios`);
+
+  const outOfRange = ballots.filter(({ mi, ci }) => {
+    const tb = computeTotalBudget(mi, ci, 0);
+    const got = benefitBudgetUsd({ totalBudgetUsd: tb, allocWaterUsd: 1e9, allocWasteUsd: 0, allocAirUsd: 0, sitingPenaltyUsd: 0 });
+    const full = benefitBudgetUsd({ totalBudgetUsd: tb, allocWaterUsd: 0, allocWasteUsd: 0, allocAirUsd: 0, sitingPenaltyUsd: 0 });
+    return got !== 0 || full !== tb;
+  });
+  check('CLAIM RL2  the benefit budget is floored at zero and never exceeds the total budget',
+    outOfRange.length === 0,
+    outOfRange.length ? `${outOfRange.length} scenarios` : 'overspend clamps to 0; nothing allocated returns the whole budget');
+
+  const tb = computeTotalBudget(4, 3, 6_000_000);
+  const noAir = benefitBudgetUsd({ totalBudgetUsd: tb, allocWaterUsd: 0, allocWasteUsd: 0, allocAirUsd: 0, sitingPenaltyUsd: 0 });
+  const withAir = benefitBudgetUsd({ totalBudgetUsd: tb, allocWaterUsd: 0, allocWasteUsd: 0, allocAirUsd: 6_000_000, sitingPenaltyUsd: 0 });
+  check('CLAIM RL3  every air dollar costs the benefit pot 1.45, equipment plus assurance',
+    Math.abs((noAir - withAir) - 6_000_000 * 1.45) < 1,
+    `$${((noAir - withAir) / 1e6).toFixed(2)}M removed for $6.0M of air capital`);
+}
+
+// CLAIM RL4 - the spread penalty no longer disappears when a team has
+// allocated everything. Defect A2/F2 from the 4 November run.
+// Against: a locked plan with facilities far apart reporting a zero spread
+// percentage merely because no unassigned budget is left.
+{
+  const pins = [
+    { id: 'e1', type: 'extraction' as const, xPct: 50, yPct: 22 },
+    { id: 'r1', type: 'refining' as const, xPct: 92, yPct: 92 },
+  ];
+  const broke = computeFacilitySpreadPenalty(pins, 0, true);
+  const funded = computeFacilitySpreadPenalty(pins, 5_000_000, true);
+  check('CLAIM RL4  spread is still reported when unassigned budget is zero',
+    broke.spreadPenaltyPct > 0 && broke.avgChainSpreadPct > 0 && broke.sitingPenaltyUsd === 0,
+    `pct ${broke.spreadPenaltyPct.toFixed(1)}, spread ${broke.avgChainSpreadPct.toFixed(1)}, charged ${broke.sitingPenaltyUsd}`);
+  check('CLAIM RL4  and the same geometry still charges when there is budget to charge',
+    Math.abs(funded.spreadPenaltyPct - broke.spreadPenaltyPct) < 1e-9 && funded.sitingPenaltyUsd > 0,
+    `same pct, charged ${(funded.sitingPenaltyUsd/1e6).toFixed(2)}M of $5M unassigned`);
+}
 
 // CLAIM P - the pool floor and the de-duplication, 24 November 2026.
 // Against P1: any pool that is not (mine + capacity + 1) x $1.5M.

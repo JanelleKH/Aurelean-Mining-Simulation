@@ -25,6 +25,7 @@ export interface MitigationBudgetControlsProps {
     totalBudget: number;
     selectedBenefits: string[];
     unassignedBudget: number;
+    benefitBudgetUsd: number;
     allocWater: number;
     allocWaste: number;
     allocAir: number;
@@ -66,6 +67,7 @@ export const MitigationBudgetControls: React.FC<MitigationBudgetControlsProps> =
       totalBudget: b.totalBudget,
       selectedBenefits,
       unassignedBudget: b.unassignedBudget,
+      benefitBudgetUsd: b.benefitBudget,
       allocWater: b.allocWater,
       allocWaste: b.allocWaste,
       allocAir: b.allocAir,
@@ -76,6 +78,7 @@ export const MitigationBudgetControls: React.FC<MitigationBudgetControlsProps> =
   }, [
     b.totalBudget,
     b.unassignedBudget,
+    b.benefitBudget,
     b.allocWater,
     b.allocWaste,
     b.allocAir,

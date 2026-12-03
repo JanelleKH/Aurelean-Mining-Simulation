@@ -127,7 +127,12 @@ export function computeFacilitySpreadPenalty(
     breakdown: [],
   };
 
-  if (!scenarioLocked || grossUnassigned <= 0) return empty;
+  // Until 3 December 2026 this also returned empty when grossUnassigned <= 0,
+  // so spreading facilities was free and invisible wherever a team had
+  // allocated everything - which at 0.5 km2 was every plan, because the pool
+  // was zero. Defect A2/F2 from the 4 November run. The percentages are now
+  // always reported; only the dollar charge is floored at zero.
+  if (!scenarioLocked) return empty;
 
   const hasFacility = placements.some(
     p =>
@@ -141,7 +146,7 @@ export function computeFacilitySpreadPenalty(
   const { totalPenaltyPct, breakdown, distances } = computePerPinPenalties(placements);
   const avgChainSpreadPct =
     distances.length > 0 ? distances.reduce((a, b) => a + b, 0) / distances.length : 0;
-  const sitingPenaltyUsd = (grossUnassigned * totalPenaltyPct) / 100;
+  const sitingPenaltyUsd = (Math.max(0, grossUnassigned) * totalPenaltyPct) / 100;
 
   return {
     avgChainSpreadPct,

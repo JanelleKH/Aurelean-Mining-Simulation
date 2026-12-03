@@ -28,7 +28,7 @@ export const INDUSTRIAL_SYMBOLS: IndustrialSymbolDef[] = [
   },
   {
     type: 'refining',
-    label: 'Refining',
+    label: 'Beneficiation',
     Icon: Flame,
     chipClass: 'bg-orange-600 text-white border-orange-700',
   },
