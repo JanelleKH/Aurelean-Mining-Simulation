@@ -65,6 +65,7 @@ import {
 import { NO_BUILD_ZONE_RECTS, isPointInNoBuildZone } from '../src/components/map/noBuildZones.ts';
 import { AIR_RECEPTORS } from '../src/model/params.ts';
 import { minePlanHorizon } from '../src/model/hydrology.ts';
+import { chainAvailability } from '../src/data/communityBenefits.ts';
 import { ORE_BODY_REGION } from '../src/components/map/noBuildZones.ts';
 import { getMaxNoBuildZonesForMineSizeKm2 } from '../src/data/noBuildAreas.ts';
 import { KM_TO_MAP_PCT, EXTRACTION_MAX_KM_FROM_ORE_BODY } from '../src/data/mapScale.ts';
@@ -825,6 +826,33 @@ check('CLAIM A  smallest scenario: $0.6M floors + $1.5M pool = $2.1M',
 check('CLAIM A  largest scenario with max air: $14.6M + $12M + $6M = $32.6M',
   computeTotalBudget(4, 3, 6_000_000) === 32_600_000,
   `$${computeTotalBudget(4, 3, 6_000_000).toLocaleString()}`);
+
+// CLAIM CHAIN - the two capability benefits require the chain that gives them
+// meaning to be on the map. Reported twice from the 4 November run: extending
+// the supply chain had no computable upside, so nobody extended it.
+// Against: a capability benefit available with no chain, or an ordinary
+// benefit gated by one.
+{
+  const none: string[] = [];
+  const extraction = ['extraction'];
+  const processing = ['extraction', 'refining', 'processing'];
+  const full = ['extraction', 'refining', 'processing', 'advanced_manufacturing'];
+  const cases: [string, string[], boolean][] = [
+    ['workforce', none, false], ['workforce', extraction, false],
+    ['workforce', processing, false], ['workforce', full, true],
+    ['energy_storage', none, false], ['energy_storage', extraction, false],
+    ['energy_storage', processing, true], ['energy_storage', full, true],
+    ['park', none, true], ['irrigation', none, true], ['canoe', none, true],
+  ];
+  const wrong = cases.filter(([id, sited, want]) => chainAvailability(id, sited).available !== want);
+  check('CLAIM CHAIN  capability benefits need the chain sited; the other three never do',
+    wrong.length === 0,
+    wrong.length ? wrong.map(([i, s2]) => `${i} with [${s2.join(',')}]`).join('; ')
+      : 'workforce needs advanced manufacturing; energy storage needs processing or above; park, irrigation and canoe are ungated');
+  check('CLAIM CHAIN  and a refused capability benefit says why',
+    (chainAvailability('workforce', none).reason ?? '').length > 30,
+    (chainAvailability('workforce', none).reason ?? '').slice(0, 60) + '...');
+}
 
 // CLAIM LOCK - a scenario outside the 5-100 year planning band cannot be
 // locked. Taylor's Rule only warned, so a room could lock 8 km2 at 0.5 Mt/yr

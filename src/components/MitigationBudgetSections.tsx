@@ -938,11 +938,19 @@ export const CommunityBenefitsSection: React.FC<{
             mineSizeKm2: b.selectedSize.value,
             capacityTPerYr: b.selectedCapacity.value,
           });
-          const canAfford = active && b.unassignedBudget >= priceUsd;
+          const chainOk = b.benefitChainAvailable(benefit.id);
+          const canAfford = active && chainOk && b.unassignedBudget >= priceUsd;
           return (
             <div
               key={benefit.id}
               onClick={() => b.handleToggleBenefit(benefit.id)}
+              title={
+                chainOk
+                  ? undefined
+                  : benefit.id === 'workforce'
+                    ? 'Needs an advanced manufacturing plant sited on the map.'
+                    : 'Needs processing or advanced manufacturing sited on the map.'
+              }
               className={clsx(
                 'flex justify-between items-center p-1.5 rounded text-[10px] border transition-colors select-none',
                 !active && 'opacity-50 cursor-not-allowed',
@@ -964,6 +972,11 @@ export const CommunityBenefitsSection: React.FC<{
                   {isSelected && <CheckCircle size={8} className="text-white" />}
                 </div>
                 <span className="font-medium">{benefit.label}</span>
+                {!chainOk && active && (
+                  <span className="text-[9px] italic text-gray-500">
+                    needs the chain built
+                  </span>
+                )}
               </div>
               <span className="font-mono">{formatCurrency(priceUsd)}</span>
             </div>

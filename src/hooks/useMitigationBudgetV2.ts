@@ -1,5 +1,10 @@
 import { useState, useCallback, useMemo } from 'react';
-import { benefitCostUsd, canoeAvailability, COMMUNITY_BENEFITS } from '../data/communityBenefits';
+import {
+  benefitCostUsd,
+  canoeAvailability,
+  chainAvailability,
+  COMMUNITY_BENEFITS,
+} from '../data/communityBenefits';
 import { serializeIndustrialPlacements, serializeBenefitPlacements } from '../data/mapOverlap';
 import {
   formatFacilityPlacementSummary,
@@ -386,6 +391,12 @@ export function useMitigationBudgetV2({
     setAirClamped(finalAlloc < raised);
   };
 
+  /** Facility kinds actually on the map, for the capability-benefit gate. */
+  const sitedFacilityTypes = Array.from(new Set((placedIndustrial ?? []).map(p => p.type)));
+
+  const benefitChainAvailable = (id: string) =>
+    chainAvailability(id, sitedFacilityTypes).available;
+
   const handleToggleBenefit = (id: string) => {
     if (phase !== 'benefits') return;
     const benefit = COMMUNITY_BENEFITS.find(b => b.id === id);
@@ -405,6 +416,12 @@ export function useMitigationBudgetV2({
         alert(avail.reason ?? 'The canoe cannot be delivered at this mine size.');
         return;
       }
+    }
+    // The chain on the map has to support the capability being bought.
+    const chain = chainAvailability(benefit.id, sitedFacilityTypes);
+    if (!chain.available) {
+      alert(chain.reason ?? 'The chain on the map does not support this benefit.');
+      return;
     }
     const priceUsd = benefitCostUsd(benefit.id, {
       mineSizeKm2: selectedSize.value,
@@ -538,6 +555,8 @@ export function useMitigationBudgetV2({
     applyWasteTarget,
     applyAirTarget,
     handleToggleBenefit,
+    benefitChainAvailable,
+    sitedFacilityTypes,
     handleDownloadCSV,
     BASELINE_WATER_WASTE_MITIGATION_USD,
     MITIGATION_SPEND_MIN_USD,

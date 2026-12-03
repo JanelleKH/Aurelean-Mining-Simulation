@@ -83,6 +83,57 @@ export const COMMUNITY_BENEFITS: CommunityBenefit[] = [
   { id: 'workforce', label: 'Advanced Manufacturing Workforce Training', cost: 5000000 },
 ];
 
+/**
+ * Facility tiers that must be SITED before a capability benefit means anything.
+ *
+ * Added 3 December 2026. Two reports from the 4 November run said the same
+ * thing from different directions: extending the supply chain had no visible
+ * upside ("some sort of employment metric?"), and a team was "confused on what
+ * advanced manufacturing did - it cost more money, actually, because of the
+ * distance". Extending the chain raised the budget and the spread penalty and
+ * gained nothing, so the rational play was never to extend it.
+ *
+ * The upside turned out to be already in the model and simply disconnected.
+ * The two most valuable benefits a community can ask for are "Advanced
+ * Manufacturing Workforce Training" ($5.0M, utility 0.33) and the "Energy
+ * Storage Research Program" ($3.0M, 0.27) - which ARE regional capacity, the
+ * possibility of working up the chain. Nothing tied them to whether the chain
+ * exists, so a community could buy advanced manufacturing workforce training
+ * at a mine with no advanced manufacturing.
+ *
+ * Gating them is a gate, not a new quantity. It gives the chain a computable
+ * upside without adding a fourth thing to be traded against hectares, and it
+ * makes the chain a JOINT decision: the developer builds it, and only then can
+ * the community ask for what it makes possible.
+ *
+ * Note the coupling this creates. ELECTRIFICATION_REQUIRES both of these, so a
+ * locally maintained electric haul fleet now needs the local industry to
+ * support it. That is physically true and it was not represented before.
+ */
+export const BENEFIT_REQUIRES_SITED_CHAIN: Partial<Record<CommunityBenefitId, string[]>> = {
+  workforce: ['advanced_manufacturing'],
+  energy_storage: ['processing', 'advanced_manufacturing'],
+};
+
+/**
+ * Whether the chain actually on the map supports this benefit. Mirrors
+ * canoeAvailability: a physical precondition, checked before price.
+ */
+export function chainAvailability(
+  benefitId: string,
+  sitedFacilityTypes: readonly string[]
+): { available: boolean; reason?: string } {
+  const id = normalizeBenefitId(benefitId) as CommunityBenefitId;
+  const need = BENEFIT_REQUIRES_SITED_CHAIN[id];
+  if (!need || need.length === 0) return { available: true };
+  if (need.some(t => sitedFacilityTypes.includes(t))) return { available: true };
+  const reason =
+    id === 'workforce'
+      ? 'Advanced Manufacturing Workforce Training needs an advanced manufacturing plant on the map. A region cannot train for an industry it does not host.'
+      : 'The Energy Storage Research Program needs processing or advanced manufacturing sited. There is nothing to develop storage chemistry around if the ore leaves as concentrate.';
+  return { available: false, reason };
+}
+
 export function getCommunityBenefit(id: string): CommunityBenefit | undefined {
   const wanted = normalizeBenefitId(id);
   return COMMUNITY_BENEFITS.find(b => b.id === wanted);
